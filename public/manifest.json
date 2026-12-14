@@ -1,0 +1,9 @@
+{
+  "name": "ЧейКэш — Справочник категорий кешбэка",
+  "short_name": "ЧейКэш",
+  "description": "Народный справочник категорий кешбэка по магазинам и способам оплаты",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#4f46e5"
+}
