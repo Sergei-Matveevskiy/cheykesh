@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
   BankRow,
+  FeedbackRow,
   LocationRow,
   MccRow,
   MonthlyCashbackMap,
@@ -30,6 +31,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   BadgeCheck,
+  Bell,
   Check,
   Compass,
   Crosshair,
@@ -37,6 +39,7 @@ import {
   Layers,
   LogOut,
   MapPin,
+  MessageSquarePlus,
   Pencil,
   PlusCircle,
   Search,
@@ -60,7 +63,7 @@ function StoreLogo({ store, size = 'md' }: { store: StoreRow; size?: 'md' | 'lg'
 
   if (customImg) {
     return (
-      <div className={`${cls} rounded-2xl overflow-hidden bg-white border border-slate-200 shadow-sm shrink-0 flex items-center justify-center`}>
+      <div className={`${cls} rounded-2xl overflow-hidden bg-white border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] shrink-0 flex items-center justify-center`}>
         <img
           src={customImg}
           alt={store.name}
@@ -135,8 +138,106 @@ function StoreLogo({ store, size = 'md' }: { store: StoreRow; size?: 'md' | 'lg'
     .join('')
     .toUpperCase();
   return (
-    <div className={`${cls} rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white font-extrabold text-sm flex items-center justify-center shadow-sm shrink-0`}>
+    <div className={`${cls} rounded-2xl bg-gradient-to-br from-[#0F4D2A] to-[#1D7A43] text-white font-extrabold text-sm flex items-center justify-center shadow-sm shrink-0`}>
       {initials}
+    </div>
+  );
+}
+
+// Автопоиск категорий при каждой букве + группировка по блокам
+function CategorySearchSelect({
+  mccs,
+  value,
+  onChange,
+  placeholder = 'Поиск категории...',
+}: {
+  mccs: MccRow[];
+  value: string;
+  onChange: (code: string) => void;
+  placeholder?: string;
+}) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+
+  const selectedLabel = mccs.find((m) => m.code === value)?.label_ru || 'Выберите категорию';
+
+  const grouped = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = mccs.filter(
+      (m) =>
+        !q ||
+        m.label_ru.toLowerCase().includes(q) ||
+        m.group_name.toLowerCase().includes(q)
+    );
+    const map: Record<string, MccRow[]> = {};
+    list.forEach((m) => {
+      if (!map[m.group_name]) map[m.group_name] = [];
+      map[m.group_name].push(m);
+    });
+    return map;
+  }, [mccs, query]);
+
+  return (
+    <div className="relative">
+      <div className="relative">
+        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={open ? query : selectedLabel}
+          onFocus={() => {
+            setOpen(true);
+            setQuery('');
+          }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!open) setOpen(true);
+          }}
+          placeholder={placeholder}
+          className="w-full pl-8 pr-7 py-2 rounded-xl border border-[#E5E7EB] bg-[#F5F6F8] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#0F4D2A]"
+        />
+        {open && (
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div className="mt-1 rounded-xl border border-[#E5E7EB] bg-white shadow-lg max-h-48 overflow-y-auto z-20">
+          {Object.keys(grouped).length === 0 ? (
+            <div className="px-3 py-2.5 text-xs text-slate-400">Категория не найдена</div>
+          ) : (
+            Object.entries(grouped).map(([group, items]) => (
+              <div key={group}>
+                <div className="px-3 py-1 bg-[#EBF2EE] text-[10px] font-bold uppercase tracking-wider text-[#0F4D2A] sticky top-0">
+                  {group}
+                </div>
+                {items.map((m) => (
+                  <button
+                    key={m.code}
+                    type="button"
+                    onClick={() => {
+                      onChange(m.code);
+                      setOpen(false);
+                      setQuery('');
+                    }}
+                    className={`w-full text-left px-3 py-2 text-xs hover:bg-[#F2F7F4] flex items-center justify-between ${
+                      m.code === value ? 'font-bold text-[#0F4D2A] bg-[#EBF5EE]' : 'text-slate-700'
+                    }`}
+                  >
+                    <span>{m.label_ru}</span>
+                    {m.code === value && <Check className="w-3.5 h-3.5 text-[#0F4D2A]" />}
+                  </button>
+                ))}
+              </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -152,6 +253,7 @@ export default function CheyKeshApp() {
   const [mccs, setMccs] = useState<MccRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [votes, setVotes] = useState<VoteRow[]>([]);
+  const [feedbacks, setFeedbacks] = useState<FeedbackRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [activeTab, setActiveTab] = useState<'home' | 'categories' | 'profile'>('home');
@@ -161,6 +263,9 @@ export default function CheyKeshApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [homeChip, setHomeChip] = useState('all');
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+
+  // Сохранение позиции скролла для точного возврата по кнопке "Назад"
+  const savedScrollRef = useRef<number>(0);
 
   const [selectedBankIds, setSelectedBankIds] = useState<number[]>([]);
   const [favoriteStoreIds, setFavoriteStoreIds] = useState<string[]>([]);
@@ -173,6 +278,7 @@ export default function CheyKeshApp() {
 
   const [reverseBankId, setReverseBankId] = useState<number>(1);
   const [reverseCategory, setReverseCategory] = useState<string>('Супермаркеты и продукты');
+  const [reverseCatSearch, setReverseCatSearch] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
@@ -184,13 +290,21 @@ export default function CheyKeshApp() {
   // Add custom bank
   const [showAddBank, setShowAddBank] = useState(false);
   const [newBankName, setNewBankName] = useState('');
-  const [newBankColor, setNewBankColor] = useState('#6366f1');
+  const [newBankColor, setNewBankColor] = useState('#0F4D2A');
 
-  // Edit / merge / delete store modal
+  // Admin notifications panel & User feedback form
+  const [showAdminBellPanel, setShowAdminBellPanel] = useState(false);
+  const [showFeedbackForm, setShowFeedbackForm] = useState(false);
+  const [fbMessage, setFbMessage] = useState('');
+  const [fbFiles, setFbFiles] = useState<File[]>([]);
+  const [fbSending, setFbSending] = useState(false);
+
+  // Edit / verify / merge / delete store
   const [editingStore, setEditingStore] = useState(false);
   const [editName, setEditName] = useState('');
   const [editCategoryTag, setEditCategoryTag] = useState('');
   const [editWebsite, setEditWebsite] = useState('');
+  const [editVerified, setEditVerified] = useState(false);
   const [editLogoFile, setEditLogoFile] = useState<File | null>(null);
   const [mergeTargetId, setMergeTargetId] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -224,6 +338,30 @@ export default function CheyKeshApp() {
     setTimeout(() => setToast(null), 2800);
   }
 
+  // Навигация со строгим контролем скролла
+  function switchTab(tab: 'home' | 'categories' | 'profile') {
+    setSelectedStoreId(null);
+    setEditingStore(false);
+    setActiveTab(tab);
+    requestAnimationFrame(() => window.scrollTo(0, 0));
+  }
+
+  function openStore(storeId: string) {
+    savedScrollRef.current = window.scrollY;
+    setSelectedStoreId(storeId);
+    setSelectedLocationId('all');
+    setSelectedPayment('all');
+    setEditingStore(false);
+    requestAnimationFrame(() => window.scrollTo(0, 0));
+  }
+
+  function closeStore() {
+    setSelectedStoreId(null);
+    setEditingStore(false);
+    const targetY = savedScrollRef.current;
+    requestAnimationFrame(() => window.scrollTo(0, targetY));
+  }
+
   // Load persisted local preferences immediately
   useEffect(() => {
     try {
@@ -234,7 +372,6 @@ export default function CheyKeshApp() {
       const savedCb = localStorage.getItem('cheykesh_monthly_cb');
       if (savedCb) setMonthlyCashback(JSON.parse(savedCb));
 
-      // 1-го числа каждого месяца спрашиваем о заполнении повышенного кешбэка
       const today = new Date();
       if (today.getDate() === 1) {
         const answeredMonth = localStorage.getItem('cheykesh_cb_prompt_month');
@@ -248,14 +385,15 @@ export default function CheyKeshApp() {
 
   async function loadAllData() {
     setLoading(true);
-    const [sRes, lRes, bRes, mRes, rRes, vRes, pRes] = await Promise.all([
+    const [sRes, lRes, bRes, mRes, rRes, vRes, pRes, fRes] = await Promise.all([
       supabase.from('stores').select('*').order('name'),
       supabase.from('store_locations').select('*'),
       supabase.from('banks').select('*').order('id'),
-      supabase.from('mcc_codes').select('*').order('code'),
+      supabase.from('mcc_codes').select('*').order('group_name').order('label_ru'),
       supabase.from('reports').select('*').order('created_at', { ascending: false }),
       supabase.from('report_votes').select('*'),
       supabase.from('profiles').select('*'),
+      supabase.from('feedback_requests').select('*').order('created_at', { ascending: false }),
     ]);
 
     if (sRes.data) setStores(sRes.data);
@@ -283,6 +421,7 @@ export default function CheyKeshApp() {
     if (rRes.data) setReports(rRes.data);
     if (vRes.data) setVotes(vRes.data);
     if (pRes.data) setProfiles(pRes.data);
+    if (fRes.data) setFeedbacks(fRes.data as FeedbackRow[]);
     setLoading(false);
   }
 
@@ -295,7 +434,6 @@ export default function CheyKeshApp() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  // Sync profile preferences from Supabase when logged in
   const myProfile = useMemo(
     () => profiles.find((p) => p.id === user?.id) || null,
     [profiles, user]
@@ -323,7 +461,7 @@ export default function CheyKeshApp() {
     }
   }, [myProfile]);
 
-  // Nominatim address autocomplete (debounced)
+  // Nominatim address autocomplete
   useEffect(() => {
     if (!sheetOpen) return;
     const q = sheetAddress.trim();
@@ -364,7 +502,6 @@ export default function CheyKeshApp() {
     return () => clearTimeout(timer);
   }, [sheetAddress, sheetOpen]);
 
-  // Persist selected banks
   async function toggleBankSelection(bankId: number) {
     const next = selectedBankIds.includes(bankId)
       ? selectedBankIds.filter((id) => id !== bankId)
@@ -378,7 +515,6 @@ export default function CheyKeshApp() {
     }
   }
 
-  // Persist favorites
   async function toggleFavorite(storeId: string) {
     const next = favoriteStoreIds.includes(storeId)
       ? favoriteStoreIds.filter((id) => id !== storeId)
@@ -393,7 +529,6 @@ export default function CheyKeshApp() {
     showToast(next.includes(storeId) ? 'Добавлено в избранное' : 'Убрано из избранного');
   }
 
-  // Persist monthly cashback
   async function saveMonthlyCashback(next: MonthlyCashbackMap) {
     setMonthlyCashback(next);
     try {
@@ -421,7 +556,6 @@ export default function CheyKeshApp() {
     saveMonthlyCashback({ ...monthlyCashback, [monthKey]: curMonth });
   }
 
-  // Geolocation helper
   function requestGeo(onGot: (lat: number, lng: number) => void) {
     if (!navigator.geolocation) {
       showToast('Геолокация не поддерживается браузером');
@@ -439,7 +573,6 @@ export default function CheyKeshApp() {
     );
   }
 
-  // Auth
   async function handleAuth(mode: 'signin' | 'signup') {
     if (!authEmail || authPassword.length < 6) {
       showToast('Введите email и пароль (от 6 символов)');
@@ -459,7 +592,6 @@ export default function CheyKeshApp() {
     }
   }
 
-  // Add custom bank
   async function handleAddCustomBank() {
     if (!user) {
       showToast('Сначала войдите в аккаунт');
@@ -491,7 +623,6 @@ export default function CheyKeshApp() {
     }
   }
 
-  // Vote
   async function handleVote(reportId: string, vote: 'confirm' | 'outdated') {
     if (!user) {
       showToast('Войдите в аккаунт во вкладке «Мои банки», чтобы голосовать');
@@ -511,7 +642,83 @@ export default function CheyKeshApp() {
     showToast(vote === 'confirm' ? 'Подтверждено! (+2 кармы)' : 'Отмечено как устаревшее');
   }
 
-  // Upload logo helper
+  // Отправка предложения правки от пользователя
+  async function handleSendFeedback(e: React.FormEvent) {
+    e.preventDefault();
+    if (!user) {
+      showToast('Сначала войдите в аккаунт');
+      return;
+    }
+    if (!fbMessage.trim()) {
+      showToast('Напишите текст сообщения');
+      return;
+    }
+    setFbSending(true);
+    try {
+      const urls: string[] = [];
+      for (const file of fbFiles) {
+        const ext = file.name.split('.').pop() || 'jpg';
+        const path = `feedback/${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+        const { error: upErr } = await supabase.storage.from('screenshots').upload(path, file);
+        if (!upErr) {
+          urls.push(supabase.storage.from('screenshots').getPublicUrl(path).data.publicUrl);
+        }
+      }
+      const { data, error } = await supabase
+        .from('feedback_requests')
+        .insert({
+          user_id: user.id,
+          message: fbMessage.trim(),
+          image_urls: urls,
+          status: 'open',
+        })
+        .select()
+        .single();
+
+      if (error) throw new Error(error.message);
+      if (data) setFeedbacks((prev) => [data as FeedbackRow, ...prev]);
+      setFbMessage('');
+      setFbFiles([]);
+      setShowFeedbackForm(false);
+      showToast('Сообщение отправлено администраторам!');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Ошибка отправки');
+    } finally {
+      setFbSending(false);
+    }
+  }
+
+  // Админ меняет статус обращения (Решено / Отказано)
+  async function handleFeedbackStatus(id: string, status: 'resolved' | 'rejected') {
+    if (!user) return;
+    const { data, error } = await supabase
+      .from('feedback_requests')
+      .update({ status, resolved_by: user.id })
+      .eq('id', id)
+      .select()
+      .single();
+    if (error) showToast(error.message);
+    else if (data) {
+      setFeedbacks((prev) => prev.map((f) => (f.id === id ? (data as FeedbackRow) : f)));
+      showToast(status === 'resolved' ? 'Отмечено как решённое' : 'Обращение отклонено');
+    }
+  }
+
+  // Быстрое подтверждение магазина галочкой (из уведомлений или редактирования)
+  async function handleVerifyStore(storeId: string, verified: boolean) {
+    const { data, error } = await supabase
+      .from('stores')
+      .update({ is_verified: verified })
+      .eq('id', storeId)
+      .select()
+      .single();
+    if (error) showToast(error.message);
+    else if (data) {
+      setStores((prev) => prev.map((s) => (s.id === storeId ? data : s)));
+      showToast(verified ? 'Магазин официально подтверждён!' : 'Подтверждение снято');
+    }
+  }
+
   async function uploadLogoFile(file: File): Promise<string | null> {
     if (!user) return null;
     const ext = file.name.split('.').pop() || 'png';
@@ -524,7 +731,6 @@ export default function CheyKeshApp() {
     return supabase.storage.from('logos').getPublicUrl(path).data.publicUrl;
   }
 
-  // High-resolution proportional screenshot canvas (fixes blur/squish bug!)
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -564,12 +770,11 @@ export default function CheyKeshApp() {
     ctx.fill();
   }
 
-  // Submit new report
   async function handleSubmitReport(e: React.FormEvent) {
     e.preventDefault();
     if (!user) {
       setSheetOpen(false);
-      setActiveTab('profile');
+      switchTab('profile');
       showToast('Сначала войдите или зарегистрируйтесь (занимает 5 секунд)');
       return;
     }
@@ -667,7 +872,7 @@ export default function CheyKeshApp() {
 
       setReports((prev) => [createdRep, ...prev]);
       setSheetOpen(false);
-      setSelectedStoreId(storeId);
+      openStore(storeId);
       setSheetComment('');
       setSheetAddress('');
       setSheetNewWebsite('');
@@ -682,7 +887,6 @@ export default function CheyKeshApp() {
     }
   }
 
-  // Edit / merge / delete store
   async function handleSaveStoreEdit() {
     if (!activeStore) return;
     let logoUrl = activeStore.logo_url || null;
@@ -690,14 +894,17 @@ export default function CheyKeshApp() {
       const uploaded = await uploadLogoFile(editLogoFile);
       if (uploaded) logoUrl = uploaded;
     }
+    const payload: Record<string, unknown> = {
+      name: editName.trim() || activeStore.name,
+      category_tag: editCategoryTag.trim() || activeStore.category_tag,
+      website: editWebsite.trim() || null,
+      logo_url: logoUrl,
+    };
+    if (isAdmin) payload.is_verified = editVerified;
+
     const { data, error } = await supabase
       .from('stores')
-      .update({
-        name: editName.trim() || activeStore.name,
-        category_tag: editCategoryTag.trim() || activeStore.category_tag,
-        website: editWebsite.trim() || null,
-        logo_url: logoUrl,
-      })
+      .update(payload)
       .eq('id', activeStore.id)
       .select()
       .single();
@@ -716,7 +923,7 @@ export default function CheyKeshApp() {
     await supabase.from('reports').update({ store_id: mergeTargetId }).eq('store_id', activeStore.id);
     await supabase.from('stores').delete().eq('id', activeStore.id);
     setEditingStore(false);
-    setSelectedStoreId(mergeTargetId);
+    openStore(mergeTargetId);
     showToast('Дубль объединён, все чеки перенесены');
     loadAllData();
   }
@@ -729,7 +936,7 @@ export default function CheyKeshApp() {
       setStores((prev) => prev.filter((s) => s.id !== activeStore.id));
       setEditingStore(false);
       setConfirmDelete(false);
-      setSelectedStoreId(null);
+      closeStore();
       showToast('Карточка удалена');
     }
   }
@@ -750,6 +957,10 @@ export default function CheyKeshApp() {
 
   const activeStore = stores.find((s) => s.id === selectedStoreId) || null;
   const isAdmin = (myProfile?.trust_level || 1) >= 3;
+  const unverifiedStores = useMemo(() => stores.filter((s) => !s.is_verified), [stores]);
+  const openFeedbacks = useMemo(() => feedbacks.filter((f) => f.status === 'open'), [feedbacks]);
+  const unreadAdminCount = isAdmin ? unverifiedStores.length + openFeedbacks.length : 0;
+
   const canEditActiveStore = useMemo(() => {
     if (!activeStore || !user) return false;
     if (isAdmin) return true;
@@ -760,7 +971,6 @@ export default function CheyKeshApp() {
     return otherPeopleReports.length === 0;
   }, [activeStore, user, isAdmin, reports]);
 
-  // Smart store search on home (with fuzzy matching, favorites & nearby sort)
   const filteredStores = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const normQ = normalizeStoreName(q);
@@ -788,7 +998,6 @@ export default function CheyKeshApp() {
     return list;
   }, [stores, searchQuery, homeChip, favoriteStoreIds, userCoords, locations]);
 
-  // Fuzzy duplicate detection in sheet
   const sheetMatchingStores = useMemo(() => {
     const q = sheetStoreSearch.trim().toLowerCase();
     const normQ = normalizeStoreName(q);
@@ -800,7 +1009,6 @@ export default function CheyKeshApp() {
     );
   }, [stores, sheetStoreSearch]);
 
-  // Existing DB address match ("Вы имели в виду...")
   const dbAddressMatch = useMemo(() => {
     if (!sheetStoreId || sheetAddress.trim().length < 3) return null;
     const normInput = normalizeAddress(sheetAddress);
@@ -819,42 +1027,68 @@ export default function CheyKeshApp() {
   const currentMonthCb = monthlyCashback[monthKey] || {};
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 flex justify-center">
-      <div className="w-full max-w-md min-h-screen bg-slate-50 shadow-2xl flex flex-col relative">
-        {/* Единая шапка сервиса во всех основных вкладках */}
-        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {activeStore ? (
+    <div className="min-h-screen bg-[#E5E7EB] text-slate-900 flex justify-center">
+      <div className="w-full max-w-md min-h-screen bg-[#F2F3F5] shadow-2xl flex flex-col relative">
+        {/* Единая шапка: на основных вкладках только фирменный логотип, без текста ЧейКэш */}
+        <header className="sticky top-0 z-30 bg-white border-b border-[#E5E7EB] px-4 py-2.5 flex items-center justify-between shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          {activeStore ? (
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedStoreId(null);
-                  setEditingStore(false);
-                }}
-                className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-700 shrink-0"
+                onClick={closeStore}
+                className="w-9 h-9 rounded-full bg-[#F2F3F5] flex items-center justify-center text-[#0F4D2A] shrink-0"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
-            ) : (
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0">
-                ЧК
+              <div className="min-w-0">
+                <h1 className="text-base font-extrabold leading-tight truncate text-slate-900">
+                  {activeStore.name}
+                </h1>
+                <p className="text-[11px] text-slate-500 truncate">{activeStore.category_tag}</p>
               </div>
-            )}
-            <div className="min-w-0">
-              <h1 className="text-base font-extrabold leading-tight truncate">
-                {activeStore ? activeStore.name : 'ЧейКэш'}
-              </h1>
-              <p className="text-[11px] text-slate-500 truncate">
-                {activeStore ? activeStore.category_tag : 'Какая категория сработает на кассе'}
-              </p>
             </div>
-          </div>
+          ) : (
+            <div className="relative w-full flex items-center justify-center min-h-[44px]">
+              <button
+                type="button"
+                onClick={() => switchTab('home')}
+                className="flex items-center justify-center"
+                aria-label="ЧейКэш — на главную"
+              >
+                {/* Размер логотипа: меняй h-14 (56px) на h-12 (48px), h-16 (64px) или точный h-[52px] */}
+                <img
+                  src="/logo.png"
+                  alt="ЧейКэш"
+                  className="h-14 w-auto max-w-[240px] object-contain"
+                />
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    switchTab('profile');
+                    setShowAdminBellPanel(true);
+                  }}
+                  className="absolute right-0 w-9 h-9 rounded-full bg-[#F2F3F5] flex items-center justify-center text-[#0F4D2A]"
+                  aria-label="Уведомления админа"
+                >
+                  <Bell className="w-4 h-4" />
+                  {unreadAdminCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-white">
+                      {unreadAdminCount}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+          )}
+
           {activeStore && (
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => toggleFavorite(activeStore.id)}
-                className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center"
+                className="w-9 h-9 rounded-full bg-[#F2F3F5] flex items-center justify-center"
                 aria-label="В избранное"
               >
                 <Star
@@ -872,11 +1106,12 @@ export default function CheyKeshApp() {
                     setEditName(activeStore.name);
                     setEditCategoryTag(activeStore.category_tag);
                     setEditWebsite(activeStore.website || '');
+                    setEditVerified(Boolean(activeStore.is_verified));
                     setMergeTargetId('');
                     setConfirmDelete(false);
                     setEditingStore(!editingStore);
                   }}
-                  className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+                  className="w-9 h-9 rounded-full bg-[#F2F3F5] flex items-center justify-center text-[#0F4D2A]"
                   aria-label="Редактировать"
                 >
                   <Pencil className="w-4 h-4" />
@@ -889,7 +1124,7 @@ export default function CheyKeshApp() {
         {/* Main */}
         <main className="flex-1 p-4 pb-24 space-y-4">
           {loading ? (
-            <div className="py-12 text-center text-xs text-slate-400">Загружаем базу ЧейКэш...</div>
+            <div className="py-12 text-center text-xs text-slate-500">Загружаем базу ЧейКэш...</div>
           ) : activeStore ? (
             /* ================= STORE VIEW ================= */
             (() => {
@@ -913,11 +1148,11 @@ export default function CheyKeshApp() {
 
               return (
                 <div className="space-y-4">
-                  {/* Панель редактирования / объединения / удаления */}
+                  {/* Панель редактирования / подтверждения / объединения / удаления */}
                   {editingStore && (
-                    <div className="bg-white rounded-2xl p-4 border-2 border-indigo-200 space-y-3">
+                    <div className="bg-white rounded-2xl p-4 border-2 border-[#0F4D2A]/30 shadow-sm space-y-3">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold">Редактировать карточку</h3>
+                        <h3 className="text-sm font-bold text-[#0F4D2A]">Редактировать карточку</h3>
                         <button type="button" onClick={() => setEditingStore(false)}>
                           <X className="w-4 h-4 text-slate-400" />
                         </button>
@@ -927,23 +1162,23 @@ export default function CheyKeshApp() {
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
                         placeholder="Название магазина"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold"
                       />
                       <input
                         type="text"
                         value={editCategoryTag}
                         onChange={(e) => setEditCategoryTag(e.target.value)}
                         placeholder="Группа (например, Пекарня, Кофейни)"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] text-xs"
                       />
                       <input
                         type="text"
                         value={editWebsite}
                         onChange={(e) => setEditWebsite(e.target.value)}
                         placeholder="Сайт для автологотипа (напр. xlebnica.ru)"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] text-xs"
                       />
-                      <label className="block text-xs text-indigo-600 font-semibold cursor-pointer">
+                      <label className="block text-xs text-[#0F4D2A] font-semibold cursor-pointer">
                         {editLogoFile ? `Выбран логотип: ${editLogoFile.name}` : '+ Загрузить картинку логотипа'}
                         <input
                           type="file"
@@ -952,10 +1187,32 @@ export default function CheyKeshApp() {
                           className="hidden"
                         />
                       </label>
+
+                      {/* Тумблер официального подтверждения для админа */}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setEditVerified(!editVerified)}
+                          className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-bold transition ${
+                            editVerified
+                              ? 'bg-[#EBF5EE] border-[#0F4D2A] text-[#0F4D2A]'
+                              : 'bg-slate-50 border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <BadgeCheck className="w-4 h-4" />
+                            Официально подтверждён (галочка)
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-slate-200">
+                            {editVerified ? 'ДА' : 'НЕТ'}
+                          </span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={handleSaveStoreEdit}
-                        className="w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold"
+                        className="w-full py-2.5 rounded-xl bg-[#0F4D2A] hover:bg-[#0B3A1F] text-white text-xs font-semibold"
                       >
                         Сохранить изменения
                       </button>
@@ -969,7 +1226,7 @@ export default function CheyKeshApp() {
                             <select
                               value={mergeTargetId}
                               onChange={(e) => setMergeTargetId(e.target.value)}
-                              className="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs"
+                              className="flex-1 px-2.5 py-1.5 rounded-xl border border-[#E5E7EB] text-xs"
                             >
                               <option value="">Выберите целевой магазин...</option>
                               {stores
@@ -1027,7 +1284,7 @@ export default function CheyKeshApp() {
                   )}
 
                   {/* Hero Card */}
-                  <div className="bg-white rounded-3xl p-4 border border-slate-200 shadow-sm space-y-3">
+                  <div className="bg-white rounded-3xl p-4 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <StoreLogo store={activeStore} size="lg" />
@@ -1035,7 +1292,7 @@ export default function CheyKeshApp() {
                           <div className="flex items-center gap-1.5">
                             <h2 className="text-base font-extrabold truncate">{activeStore.name}</h2>
                             {activeStore.is_verified && (
-                              <BadgeCheck className="w-4 h-4 text-indigo-600 shrink-0" />
+                              <BadgeCheck className="w-4 h-4 text-[#0F4D2A] shrink-0" />
                             )}
                           </div>
                           <p className="text-[11px] text-slate-500">
@@ -1062,7 +1319,7 @@ export default function CheyKeshApp() {
                       <select
                         value={selectedLocationId}
                         onChange={(e) => setSelectedLocationId(e.target.value)}
-                        className="flex-1 min-w-0 text-xs font-semibold bg-slate-100 rounded-xl px-3 py-2"
+                        className="flex-1 min-w-0 text-xs font-semibold bg-[#F3F4F6] rounded-xl px-3 py-2"
                       >
                         <option value="all">Вся сеть ({storeLocs.length} адр.)</option>
                         {storeLocs.map((l) => (
@@ -1074,42 +1331,39 @@ export default function CheyKeshApp() {
                       <button
                         type="button"
                         onClick={() => openSheet(activeStore.id)}
-                        className="shrink-0 px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold"
+                        className="shrink-0 px-3 py-2 rounded-xl bg-[#0F4D2A] text-white text-xs font-semibold"
                       >
                         + Уточнить
                       </button>
                     </div>
                   </div>
 
-                  {/* Фича 1: Подсказка по личному повышенному кешбэку на месяц */}
+                  {/* Подсказка по личному повышенному кешбэку на месяц */}
                   {bestBankHint && (
-                    <div className="rounded-2xl p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center gap-2.5">
-                      <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="rounded-2xl p-3.5 bg-[#0F4D2A] text-white shadow-sm flex items-center gap-2.5">
+                      <Sparkles className="w-4 h-4 text-[#7CE31C] shrink-0" />
                       <span className="text-xs font-bold leading-snug">{bestBankHint}</span>
                     </div>
                   )}
 
-                  {/* Фича 2: Аккуратная плашка «Ловушка кешбэка» */}
+                  {/* Плашка «Ловушка кешбэка» */}
                   {stats.trapWarning && (
-                    <div className="rounded-2xl px-3.5 py-2.5 bg-amber-50/90 border border-amber-200 text-amber-900 flex items-center gap-2.5">
+                    <div className="rounded-2xl px-3.5 py-2.5 bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-2.5">
                       <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                       <span className="text-xs leading-snug">{stats.trapWarning}</span>
                     </div>
                   )}
 
-                  {/* Честный расчёт по каждому банку отдельно с процентами */}
-                  <div className="bg-white rounded-2xl p-4 border border-slate-200 space-y-2.5">
+                  {/* Честный расчёт по каждому банку отдельно */}
+                  <div className="bg-white rounded-2xl p-4 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-2.5">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                         Как засчитают ваши банки
                       </h3>
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedStoreId(null);
-                          setActiveTab('profile');
-                        }}
-                        className="text-[11px] font-semibold text-indigo-600"
+                        onClick={() => switchTab('profile')}
+                        className="text-[11px] font-semibold text-[#0F4D2A]"
                       >
                         Настроить
                       </button>
@@ -1123,7 +1377,7 @@ export default function CheyKeshApp() {
                         return (
                           <div
                             key={bank.id}
-                            className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-100"
+                            className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB]"
                           >
                             <div className="flex items-center gap-2 shrink-0">
                               <span
@@ -1138,10 +1392,10 @@ export default function CheyKeshApp() {
                               <span className="text-xs text-slate-400 font-medium">Нет чеков</span>
                             ) : (
                               <div className="text-right">
-                                <div className="text-xs font-bold text-emerald-700">
+                                <div className="text-xs font-bold text-[#0F4D2A]">
                                   {bankBreakdown[0].title} · {bankBreakdown[0].percent}%
                                 </div>
-                                <div className="text-[10px] text-slate-400">
+                                <div className="text-[10px] text-slate-500">
                                   {bankReports.length} чек.
                                   {bankBreakdown.length > 1
                                     ? ` (ещё: ${bankBreakdown[1].title} ${bankBreakdown[1].percent}%)`
@@ -1156,7 +1410,7 @@ export default function CheyKeshApp() {
                   </div>
 
                   {/* Общая статистика категорий */}
-                  <div className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
+                  <div className="bg-white rounded-2xl p-4 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-3">
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-bold">Категории по отзывам</h3>
                       <span className="text-[11px] text-slate-400">{stats.reports.length} чек.</span>
@@ -1169,8 +1423,8 @@ export default function CheyKeshApp() {
                           onClick={() => setSelectedPayment(k)}
                           className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold border ${
                             selectedPayment === k
-                              ? 'bg-indigo-600 text-white border-indigo-600'
-                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                              ? 'bg-[#0F4D2A] text-white border-[#0F4D2A]'
+                              : 'bg-[#F5F6F8] text-slate-600 border-[#E5E7EB]'
                           }`}
                         >
                           {label}
@@ -1187,12 +1441,12 @@ export default function CheyKeshApp() {
                           <div key={item.mcc} className="space-y-1">
                             <div className="flex justify-between text-xs">
                               <span className="font-bold">{item.title}</span>
-                              <span className="font-extrabold text-indigo-600">{item.percent}%</span>
+                              <span className="font-extrabold text-[#0F4D2A]">{item.percent}%</span>
                             </div>
-                            <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-2.5 rounded-full bg-[#E5E7EB] overflow-hidden">
                               <div
                                 className={`h-full rounded-full ${
-                                  idx === 0 ? 'bg-indigo-600' : 'bg-slate-400'
+                                  idx === 0 ? 'bg-[#0F4D2A]' : 'bg-slate-400'
                                 }`}
                                 style={{ width: `${item.percent}%` }}
                               />
@@ -1217,11 +1471,11 @@ export default function CheyKeshApp() {
                       return (
                         <div
                           key={r.id}
-                          className="bg-white rounded-2xl p-3.5 border border-slate-200 space-y-2.5"
+                          className="bg-white rounded-2xl p-3.5 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-2.5"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700">
+                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-[#EBF5EE] text-[#0F4D2A]">
                                 {catLabel}
                               </span>
                               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600">
@@ -1244,7 +1498,7 @@ export default function CheyKeshApp() {
                             <button
                               type="button"
                               onClick={() => setLightboxUrl(r.screenshot_url)}
-                              className="w-24 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0"
+                              className="w-24 h-20 rounded-xl overflow-hidden border border-[#E5E7EB] bg-slate-100 shrink-0"
                             >
                               <img
                                 src={r.screenshot_url}
@@ -1258,7 +1512,7 @@ export default function CheyKeshApp() {
                               </p>
                               <div className="text-[10px] text-slate-400">
                                 {authorProf?.display_name || 'Участник'} ·{' '}
-                                <span className="text-indigo-500 font-semibold">{authorLvl.name}</span>
+                                <span className="text-[#0F4D2A] font-semibold">{authorLvl.name}</span>
                               </div>
                             </div>
                           </div>
@@ -1266,7 +1520,7 @@ export default function CheyKeshApp() {
                             <button
                               type="button"
                               onClick={() => handleVote(r.id, 'confirm')}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 text-xs font-semibold text-slate-700"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F3F4F6] hover:bg-[#EBF5EE] text-xs font-semibold text-slate-700"
                             >
                               <ThumbsUp className="w-3.5 h-3.5" /> У меня так же ({confirms})
                             </button>
@@ -1295,7 +1549,7 @@ export default function CheyKeshApp() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Магазин, кофейня или категория..."
-                  className="w-full pl-10 pr-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full pl-10 pr-4 py-3 rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] text-sm focus:outline-none focus:ring-2 focus:ring-[#0F4D2A]"
                 />
               </div>
 
@@ -1304,11 +1558,11 @@ export default function CheyKeshApp() {
                   { id: 'all', label: 'Все' },
                   { id: 'favorites', label: '⭐ Избранное' },
                   { id: 'nearby', label: '📍 Рядом' },
-                  { id: 'Супермаркеты', label: 'Супермаркеты' },
-                  { id: 'Кофейни', label: 'Кофейни' },
-                  { id: 'Аптеки', label: 'Аптеки' },
-                  { id: 'Красота', label: 'Красота' },
-                  { id: 'Маркетплейсы', label: 'Маркетплейсы' },
+                  { id: 'Еда и покупки', label: 'Еда и покупки' },
+                  { id: 'Транспорт и путешествия', label: 'Транспорт' },
+                  { id: 'Здоровье, красота и спорт', label: 'Здоровье и спорт' },
+                  { id: 'Дом, платежи и услуги', label: 'Дом и услуги' },
+                  { id: 'Досуг и прочее', label: 'Досуг' },
                 ].map((ch) => (
                   <button
                     key={ch.id}
@@ -1317,10 +1571,10 @@ export default function CheyKeshApp() {
                       setHomeChip(ch.id);
                       if (ch.id === 'nearby' && !userCoords) requestGeo(() => {});
                     }}
-                    className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold border ${
+                    className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold border shadow-xs ${
                       homeChip === ch.id
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-600 border-slate-200'
+                        ? 'bg-[#0F4D2A] text-white border-[#0F4D2A]'
+                        : 'bg-white text-slate-700 border-[#E5E7EB]'
                     }`}
                   >
                     {ch.label}
@@ -1328,25 +1582,28 @@ export default function CheyKeshApp() {
                 ))}
               </div>
 
-              <div className="flex items-center justify-between bg-indigo-50/70 border border-indigo-100 rounded-2xl px-3.5 py-2.5">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  <span className="text-xs font-semibold text-indigo-900 shrink-0">Мои банки:</span>
-                  {banks
-                    .filter((b) => selectedBankIds.includes(b.id))
-                    .map((b) => (
-                      <span
-                        key={b.id}
-                        className="px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0"
-                        style={{ backgroundColor: b.color_hex, color: b.text_hex }}
-                      >
-                        {b.name}
-                      </span>
-                    ))}
+              <div className="flex items-center justify-between bg-white border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] rounded-2xl px-3.5 py-2.5">
+                <div className="relative flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6">
+                    <span className="text-xs font-semibold text-slate-600 shrink-0">Мои банки:</span>
+                    {banks
+                      .filter((b) => selectedBankIds.includes(b.id))
+                      .map((b) => (
+                        <span
+                          key={b.id}
+                          className="px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0"
+                          style={{ backgroundColor: b.color_hex, color: b.text_hex }}
+                        >
+                          {b.name}
+                        </span>
+                      ))}
+                  </div>
+                  <div className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-white via-white/80 to-transparent" />
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('profile')}
-                  className="text-xs font-semibold text-indigo-600 shrink-0 ml-2"
+                  onClick={() => switchTab('profile')}
+                  className="text-xs font-semibold text-[#0F4D2A] shrink-0 ml-2"
                 >
                   Изменить
                 </button>
@@ -1354,18 +1611,20 @@ export default function CheyKeshApp() {
 
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold">Места и магазины ({filteredStores.length})</h2>
+                  <h2 className="text-sm font-bold text-slate-800">
+                    Места и магазины ({filteredStores.length})
+                  </h2>
                   <button
                     type="button"
                     onClick={() => openSheet(null)}
-                    className="text-xs font-semibold text-indigo-600"
+                    className="text-xs font-bold text-[#0F4D2A]"
                   >
                     + Добавить место
                   </button>
                 </div>
 
                 {filteredStores.length === 0 ? (
-                  <div className="bg-white rounded-2xl p-5 border border-slate-200 text-center space-y-2.5">
+                  <div className="bg-white rounded-2xl p-5 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] text-center space-y-2.5">
                     <p className="text-sm font-bold">
                       {searchQuery.trim()
                         ? `Магазин «${searchQuery.trim()}» не найден`
@@ -1380,7 +1639,7 @@ export default function CheyKeshApp() {
                       <button
                         type="button"
                         onClick={() => openSheet(null, searchQuery.trim())}
-                        className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold"
+                        className="px-4 py-2 rounded-xl bg-[#0F4D2A] text-white text-xs font-semibold"
                       >
                         + Создать «{searchQuery.trim()}»
                       </button>
@@ -1399,12 +1658,8 @@ export default function CheyKeshApp() {
                       <button
                         key={store.id}
                         type="button"
-                        onClick={() => {
-                          setSelectedStoreId(store.id);
-                          setSelectedLocationId('all');
-                          setSelectedPayment('all');
-                        }}
-                        className="w-full text-left bg-white hover:bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 shadow-sm space-y-2.5 transition"
+                        onClick={() => openStore(store.id)}
+                        className="w-full text-left bg-white hover:bg-[#FAFAFB] rounded-2xl p-3.5 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-2.5 transition"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
@@ -1413,7 +1668,7 @@ export default function CheyKeshApp() {
                               <div className="flex items-center gap-1">
                                 <span className="font-bold text-sm truncate">{store.name}</span>
                                 {store.is_verified && (
-                                  <BadgeCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                  <BadgeCheck className="w-3.5 h-3.5 text-[#0F4D2A] shrink-0" />
                                 )}
                                 {isFav && <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />}
                               </div>
@@ -1462,8 +1717,11 @@ export default function CheyKeshApp() {
             /* ================= CATEGORIES TAB ================= */
             (() => {
               const revBank = banks.find((b) => b.id === reverseBankId);
-              const cats = Array.from(
+              const allCats = Array.from(
                 new Set(mccs.map((m) => getBankCategory(revBank?.slug, m.code, mccs).cat))
+              );
+              const filteredCats = allCats.filter(
+                (c) => !reverseCatSearch.trim() || c.toLowerCase().includes(reverseCatSearch.trim().toLowerCase())
               );
               const matchingMccs = mccs
                 .filter((m) => getBankCategory(revBank?.slug, m.code, mccs).cat === reverseCategory)
@@ -1484,9 +1742,11 @@ export default function CheyKeshApp() {
 
               return (
                 <div className="space-y-4">
-                  <h2 className="text-lg font-extrabold tracking-tight">Где сработает кешбэк</h2>
+                  <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
+                    Где сработает кешбэк
+                  </h2>
 
-                  <div className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
+                  <div className="bg-white rounded-2xl p-4 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-3">
                     <div>
                       <span className="block text-xs font-bold text-slate-400 uppercase mb-2">
                         1. Выберите банк
@@ -1498,7 +1758,7 @@ export default function CheyKeshApp() {
                             type="button"
                             onClick={() => setReverseBankId(b.id)}
                             className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold ${
-                              reverseBankId === b.id ? 'ring-2 ring-indigo-500' : 'opacity-75'
+                              reverseBankId === b.id ? 'ring-2 ring-[#0F4D2A]' : 'opacity-75'
                             }`}
                             style={{ backgroundColor: b.color_hex, color: b.text_hex }}
                           >
@@ -1507,20 +1767,30 @@ export default function CheyKeshApp() {
                         ))}
                       </div>
                     </div>
-                    <div>
-                      <span className="block text-xs font-bold text-slate-400 uppercase mb-2">
+                    <div className="space-y-2">
+                      <span className="block text-xs font-bold text-slate-400 uppercase">
                         2. Выпавшая категория кешбэка
                       </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {cats.map((c) => (
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={reverseCatSearch}
+                          onChange={(e) => setReverseCatSearch(e.target.value)}
+                          placeholder="Быстрый поиск категории (ЖКХ, Налоги, Спорт...)"
+                          className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E5E7EB] bg-[#F5F6F8] text-xs focus:outline-none focus:ring-2 focus:ring-[#0F4D2A]"
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pt-0.5">
+                        {filteredCats.map((c) => (
                           <button
                             key={c}
                             type="button"
                             onClick={() => setReverseCategory(c)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
                               reverseCategory === c
-                                ? 'bg-indigo-600 text-white border-indigo-600'
-                                : 'bg-slate-50 text-slate-600 border-slate-200'
+                                ? 'bg-[#0F4D2A] text-white border-[#0F4D2A]'
+                                : 'bg-[#F5F6F8] text-slate-700 border-[#E5E7EB]'
                             }`}
                           >
                             {c}
@@ -1533,7 +1803,7 @@ export default function CheyKeshApp() {
                   <div className="space-y-2">
                     <h3 className="text-sm font-bold">Проверенные места ({matchingStores.length})</h3>
                     {matchingStores.length === 0 ? (
-                      <div className="bg-white rounded-2xl p-5 text-center text-xs text-slate-500 border border-slate-200">
+                      <div className="bg-white rounded-2xl p-5 text-center text-xs text-slate-500 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
                         Пока нет подтверждённых чеков по этому банку для категории «{reverseCategory}».
                       </div>
                     ) : (
@@ -1541,14 +1811,14 @@ export default function CheyKeshApp() {
                         <button
                           key={store.id}
                           type="button"
-                          onClick={() => setSelectedStoreId(store.id)}
-                          className="w-full text-left bg-white rounded-2xl p-3.5 border border-slate-200 flex items-center justify-between"
+                          onClick={() => openStore(store.id)}
+                          className="w-full text-left bg-white rounded-2xl p-3.5 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] flex items-center justify-between"
                         >
                           <div className="flex items-center gap-3">
                             <StoreLogo store={store} />
                             <span className="text-sm font-bold">{store.name}</span>
                           </div>
-                          <span className="text-sm font-extrabold text-emerald-600">{pct}%</span>
+                          <span className="text-sm font-extrabold text-[#0F4D2A]">{pct}%</span>
                         </button>
                       ))
                     )}
@@ -1559,31 +1829,176 @@ export default function CheyKeshApp() {
           ) : (
             /* ================= PROFILE & BANKS TAB ================= */
             <div className="space-y-4">
-              <h2 className="text-lg font-extrabold tracking-tight">Мои банки и профиль</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
+                  Мои банки и профиль
+                </h2>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminBellPanel(!showAdminBellPanel)}
+                    className="relative w-10 h-10 rounded-full bg-white border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] flex items-center justify-center text-[#0F4D2A]"
+                    aria-label="Уведомления админа"
+                  >
+                    <Bell className="w-5 h-5" />
+                    {unreadAdminCount > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-[#F2F3F5]">
+                        {unreadAdminCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {/* Панель уведомлений админа */}
+              {isAdmin && showAdminBellPanel && (
+                <div className="bg-white rounded-2xl p-4 border-2 border-[#0F4D2A]/25 shadow-md space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-extrabold text-[#0F4D2A]">
+                      Уведомления администратора
+                    </h3>
+                    <button type="button" onClick={() => setShowAdminBellPanel(false)}>
+                      <X className="w-4 h-4 text-slate-400" />
+                    </button>
+                  </div>
+
+                  {/* 1. Новые магазины на подтверждение */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-slate-500 uppercase">
+                      Ждут подтверждения ({unverifiedStores.length})
+                    </div>
+                    {unverifiedStores.length === 0 ? (
+                      <p className="text-xs text-slate-400">Все магазины проверены.</p>
+                    ) : (
+                      unverifiedStores.map((st) => (
+                        <div
+                          key={st.id}
+                          className="p-2.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] flex items-center justify-between gap-2"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openStore(st.id)}
+                            className="text-left min-w-0 flex-1"
+                          >
+                            <div className="text-xs font-bold truncate">{st.name}</div>
+                            <div className="text-[10px] text-slate-500">{st.category_tag}</div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyStore(st.id, true)}
+                            className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#0F4D2A] text-white text-[11px] font-semibold flex items-center gap-1"
+                          >
+                            <BadgeCheck className="w-3.5 h-3.5" /> Подтвердить
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* 2. Обращения и правки от пользователей */}
+                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                    <div className="text-xs font-bold text-slate-500 uppercase">
+                      Обращения пользователей ({feedbacks.length})
+                    </div>
+                    {feedbacks.length === 0 ? (
+                      <p className="text-xs text-slate-400">Обращений пока нет.</p>
+                    ) : (
+                      feedbacks.map((fb) => {
+                        const author = profiles.find((p) => p.id === fb.user_id);
+                        return (
+                          <div
+                            key={fb.id}
+                            className="p-3 rounded-xl bg-[#F7F8FA] border border-[#E5E7EB] space-y-2"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-slate-500">
+                                {author?.display_name || 'Пользователь'} · {formatDaysAgo(fb.created_at)}
+                              </span>
+                              {fb.status === 'open' && (
+                                <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                  Не решено
+                                </span>
+                              )}
+                              {fb.status === 'resolved' && (
+                                <span className="shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                  <Check className="w-3 h-3" /> Решено
+                                </span>
+                              )}
+                              {fb.status === 'rejected' && (
+                                <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                                  Отказано
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="text-xs text-slate-800 leading-relaxed">{fb.message}</p>
+
+                            {fb.image_urls && fb.image_urls.length > 0 && (
+                              <div className="flex gap-2 overflow-x-auto">
+                                {fb.image_urls.map((url, idx) => (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => setLightboxUrl(url)}
+                                    className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 shrink-0"
+                                  >
+                                    <img src={url} alt="Вложение" className="w-full h-full object-cover" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            {fb.status === 'open' && (
+                              <div className="grid grid-cols-2 gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleFeedbackStatus(fb.id, 'resolved')}
+                                  className="py-1.5 rounded-lg bg-[#0F4D2A] text-white text-[11px] font-semibold"
+                                >
+                                  Отметить как решённое
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleFeedbackStatus(fb.id, 'rejected')}
+                                  className="py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold"
+                                >
+                                  Отказать
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Карма и уровни */}
               {user ? (
-                <div className="bg-gradient-to-br from-indigo-600 to-violet-600 rounded-3xl p-4 text-white space-y-3 shadow-lg shadow-indigo-500/20">
+                <div className="bg-gradient-to-br from-[#0B3B20] to-[#145C33] rounded-3xl p-4 text-white space-y-3 shadow-lg shadow-[#0F4D2A]/20">
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-xs text-indigo-100">{user.email}</div>
+                      <div className="text-xs text-emerald-100/80">{user.email}</div>
                       <div className="text-lg font-extrabold mt-0.5">
                         {karmaInfo.name} {isAdmin ? '· Админ' : ''}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-2xl font-extrabold">{myProfile?.karma || 0}</div>
-                      <div className="text-[11px] text-indigo-100">карма</div>
+                      <div className="text-2xl font-extrabold text-[#7CE31C]">
+                        {myProfile?.karma || 0}
+                      </div>
+                      <div className="text-[11px] text-emerald-100/80">карма</div>
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <div className="h-2 rounded-full bg-white/20 overflow-hidden">
+                    <div className="h-2 rounded-full bg-white/15 overflow-hidden">
                       <div
-                        className="h-full bg-white rounded-full transition-all"
+                        className="h-full bg-[#7CE31C] rounded-full transition-all"
                         style={{ width: `${karmaInfo.progress}%` }}
                       />
                     </div>
-                    <div className="flex justify-between text-[10px] text-indigo-100">
+                    <div className="flex justify-between text-[10px] text-emerald-100/80">
                       <span>+10 за чек · +2 за подтверждение</span>
                       <span>Цель: {karmaInfo.next}</span>
                     </div>
@@ -1597,7 +2012,7 @@ export default function CheyKeshApp() {
                   </button>
                 </div>
               ) : (
-                <div className="bg-white rounded-2xl p-4 border border-indigo-200 space-y-2.5">
+                <div className="bg-white rounded-2xl p-4 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-2.5">
                   <h3 className="text-sm font-bold">Вход / Регистрация</h3>
                   <p className="text-xs text-slate-500">
                     Нужно, чтобы добавлять чеки, новые места, банки и копить карму.
@@ -1607,14 +2022,14 @@ export default function CheyKeshApp() {
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
                     placeholder="Ваш email"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] text-xs"
                   />
                   <input
                     type="password"
                     value={authPassword}
                     onChange={(e) => setAuthPassword(e.target.value)}
                     placeholder="Пароль (от 6 символов)"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] text-xs"
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -1629,7 +2044,7 @@ export default function CheyKeshApp() {
                       type="button"
                       disabled={authBusy}
                       onClick={() => handleAuth('signup')}
-                      className="py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold"
+                      className="py-2 rounded-xl bg-[#0F4D2A] text-white text-xs font-semibold"
                     >
                       Регистрация
                     </button>
@@ -1637,53 +2052,95 @@ export default function CheyKeshApp() {
                 </div>
               )}
 
+              {/* Форма «Предложить правку» для обычных пользователей */}
+              {user && !isAdmin && (
+                <div className="bg-white rounded-2xl p-4 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MessageSquarePlus className="w-4 h-4 text-[#0F4D2A]" />
+                      <span className="text-sm font-bold">Предложить правку</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowFeedbackForm(!showFeedbackForm)}
+                      className="text-xs font-semibold text-[#0F4D2A]"
+                    >
+                      {showFeedbackForm ? 'Скрыть' : 'Написать'}
+                    </button>
+                  </div>
+                  {showFeedbackForm && (
+                    <form onSubmit={handleSendFeedback} className="space-y-2.5">
+                      <textarea
+                        value={fbMessage}
+                        onChange={(e) => setFbMessage(e.target.value)}
+                        rows={3}
+                        placeholder="Опишите ошибку в названии, дубль магазина или предложение..."
+                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] bg-[#F5F6F8] text-xs resize-none"
+                      />
+                      <label className="inline-block text-xs font-semibold text-[#0F4D2A] cursor-pointer">
+                        {fbFiles.length > 0
+                          ? `Прикреплено файлов: ${fbFiles.length}`
+                          : '+ Прикрепить скриншоты (если нужно)'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          onChange={(e) => setFbFiles(Array.from(e.target.files || []))}
+                          className="hidden"
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={fbSending}
+                        className="w-full py-2.5 rounded-xl bg-[#0F4D2A] text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        {fbSending ? 'Отправляем...' : 'Отправить'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
+
               {/* Баннер ручного заполнения повышенного кешбэка на месяц */}
-              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 space-y-3">
+              <div className="bg-white border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] rounded-2xl p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-emerald-600" />
+                    <div className="text-xs font-extrabold text-[#0F4D2A] flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-[#58B912]" />
                       Повышенный кешбэк на {monthName}
                     </div>
-                    <p className="text-[11px] text-emerald-800/80 mt-0.5">
-                      Необязательно — если заполните, в карточках магазинов появится подсказка, какой картой выгоднее платить.
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Необязательно — если заполните, в карточках появится подсказка, какой картой выгоднее платить.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowCashbackEditor(!showCashbackEditor)}
-                    className="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                    className="shrink-0 px-3 py-1.5 rounded-xl bg-[#0F4D2A] text-white text-xs font-semibold"
                   >
                     {showCashbackEditor ? 'Скрыть' : 'Заполнить'}
                   </button>
                 </div>
 
                 {showCashbackEditor && (
-                  <div className="bg-white rounded-xl p-3 border border-emerald-200 space-y-2.5">
-                    <div className="grid grid-cols-2 gap-2">
-                      <select
-                        value={cbEditorBankId}
-                        onChange={(e) => setCbEditorBankId(Number(e.target.value))}
-                        className="px-2 py-2 rounded-lg border border-slate-200 text-xs font-semibold"
-                      >
-                        {banks.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.name}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        value={cbEditorMcc}
-                        onChange={(e) => setCbEditorMcc(e.target.value)}
-                        className="px-2 py-2 rounded-lg border border-slate-200 text-xs font-semibold"
-                      >
-                        {mccs.map((m) => (
-                          <option key={m.code} value={m.code}>
-                            {m.label_ru}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  <div className="bg-[#F5F6F8] rounded-xl p-3 border border-[#E5E7EB] space-y-2.5">
+                    <select
+                      value={cbEditorBankId}
+                      onChange={(e) => setCbEditorBankId(Number(e.target.value))}
+                      className="w-full px-2.5 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-semibold"
+                    >
+                      {banks.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                    <CategorySearchSelect
+                      mccs={mccs}
+                      value={cbEditorMcc}
+                      onChange={setCbEditorMcc}
+                      placeholder="Поиск категории кешбэка..."
+                    />
                     <div className="flex items-center gap-2">
                       <input
                         type="number"
@@ -1691,13 +2148,13 @@ export default function CheyKeshApp() {
                         max={50}
                         value={cbEditorPercent}
                         onChange={(e) => setCbEditorPercent(Number(e.target.value))}
-                        className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold"
+                        className="w-20 px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-bold"
                       />
                       <span className="text-xs text-slate-500">% кешбэка</span>
                       <button
                         type="button"
                         onClick={handleAddMonthlyEntry}
-                        className="ml-auto px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                        className="ml-auto px-3 py-1.5 rounded-lg bg-[#0F4D2A] text-white text-xs font-semibold"
                       >
                         + Добавить
                       </button>
@@ -1707,19 +2164,19 @@ export default function CheyKeshApp() {
                       const b = banks.find((x) => String(x.id) === bId);
                       if (!b || entries.length === 0) return null;
                       return (
-                        <div key={bId} className="pt-2 border-t border-slate-100 space-y-1">
+                        <div key={bId} className="pt-2 border-t border-slate-200/70 space-y-1">
                           <div className="text-[11px] font-bold text-slate-600">{b.name}:</div>
                           <div className="flex flex-wrap gap-1.5">
                             {entries.map((e) => (
                               <span
                                 key={e.mcc}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-[11px] font-semibold"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EBF5EE] text-[#0F4D2A] text-[11px] font-semibold"
                               >
                                 {getBankCategory(b.slug, e.mcc, mccs).cat} · {e.percent}%
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveMonthlyEntry(bId, e.mcc)}
-                                  className="text-emerald-600 hover:text-rose-600"
+                                  className="text-[#0F4D2A] hover:text-rose-600"
                                 >
                                   <X className="w-3 h-3" />
                                 </button>
@@ -1734,30 +2191,30 @@ export default function CheyKeshApp() {
               </div>
 
               {/* Список банков */}
-              <div className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
+              <div className="bg-white rounded-2xl p-4 border border-[#E5E7EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold">Мои банки и карты</h3>
                   <button
                     type="button"
                     onClick={() => setShowAddBank(!showAddBank)}
-                    className="text-xs font-semibold text-indigo-600"
+                    className="text-xs font-semibold text-[#0F4D2A]"
                   >
                     {showAddBank ? 'Скрыть' : '+ Добавить'}
                   </button>
                 </div>
 
                 {showAddBank && (
-                  <div className="p-3 rounded-xl bg-slate-50 border border-indigo-200 space-y-2">
+                  <div className="p-3 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] space-y-2">
                     <input
                       type="text"
                       value={newBankName}
                       onChange={(e) => setNewBankName(e.target.value)}
                       placeholder="Например: Совкомбанк Халва"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs"
+                      className="w-full px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs"
                     />
                     <div className="flex items-center justify-between">
                       <div className="flex gap-1.5">
-                        {['#6366f1', '#ec4899', '#10b981', '#f59e0b', '#0ea5e9'].map((c) => (
+                        {['#0F4D2A', '#ec4899', '#10b981', '#f59e0b', '#0ea5e9'].map((c) => (
                           <button
                             key={c}
                             type="button"
@@ -1772,7 +2229,7 @@ export default function CheyKeshApp() {
                       <button
                         type="button"
                         onClick={handleAddCustomBank}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold"
+                        className="px-3 py-1.5 rounded-lg bg-[#0F4D2A] text-white text-xs font-semibold"
                       >
                         Сохранить
                       </button>
@@ -1789,7 +2246,7 @@ export default function CheyKeshApp() {
                         type="button"
                         onClick={() => toggleBankSelection(b.id)}
                         className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border ${
-                          checked ? 'bg-indigo-50/70 border-indigo-300' : 'bg-slate-50 border-slate-200'
+                          checked ? 'bg-[#EBF5EE] border-[#0F4D2A]/40' : 'bg-[#F5F6F8] border-[#E5E7EB]'
                         }`}
                       >
                         <div className="flex items-center gap-2.5">
@@ -1803,7 +2260,7 @@ export default function CheyKeshApp() {
                         </div>
                         <div
                           className={`w-5 h-5 rounded-md flex items-center justify-center border ${
-                            checked ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300'
+                            checked ? 'bg-[#0F4D2A] border-[#0F4D2A] text-white' : 'border-slate-300'
                           }`}
                         >
                           {checked && <Check className="w-3.5 h-3.5" />}
@@ -1817,16 +2274,13 @@ export default function CheyKeshApp() {
           )}
         </main>
 
-        {/* Ровный нижний таббар */}
-        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-white/95 backdrop-blur-lg border-t border-slate-200 px-2 pt-2 pb-3 grid grid-cols-4 gap-1">
+        {/* Ровный нижний таббар с красной точкой для админа */}
+        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-white/95 backdrop-blur-lg border-t border-[#E5E7EB] px-2 pt-2 pb-3 grid grid-cols-4 gap-1">
           <button
             type="button"
-            onClick={() => {
-              setSelectedStoreId(null);
-              setActiveTab('home');
-            }}
+            onClick={() => switchTab('home')}
             className={`flex flex-col items-center gap-1 py-1 rounded-xl text-[11px] font-semibold ${
-              !activeStore && activeTab === 'home' ? 'text-indigo-600' : 'text-slate-500'
+              !activeStore && activeTab === 'home' ? 'text-[#0F4D2A]' : 'text-slate-500'
             }`}
           >
             <Compass className="w-5 h-5" />
@@ -1834,12 +2288,9 @@ export default function CheyKeshApp() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setSelectedStoreId(null);
-              setActiveTab('categories');
-            }}
+            onClick={() => switchTab('categories')}
             className={`flex flex-col items-center gap-1 py-1 rounded-xl text-[11px] font-semibold ${
-              !activeStore && activeTab === 'categories' ? 'text-indigo-600' : 'text-slate-500'
+              !activeStore && activeTab === 'categories' ? 'text-[#0F4D2A]' : 'text-slate-500'
             }`}
           >
             <Layers className="w-5 h-5" />
@@ -1848,31 +2299,33 @@ export default function CheyKeshApp() {
           <button
             type="button"
             onClick={() => openSheet()}
-            className="flex flex-col items-center gap-1 py-1 rounded-xl text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50"
+            className="flex flex-col items-center gap-1 py-1 rounded-xl text-[11px] font-semibold text-[#0F4D2A] hover:bg-[#EBF5EE]"
           >
             <PlusCircle className="w-5 h-5" />
             <span>Отметить</span>
           </button>
           <button
             type="button"
-            onClick={() => {
-              setSelectedStoreId(null);
-              setActiveTab('profile');
-            }}
+            onClick={() => switchTab('profile')}
             className={`flex flex-col items-center gap-1 py-1 rounded-xl text-[11px] font-semibold ${
-              !activeStore && activeTab === 'profile' ? 'text-indigo-600' : 'text-slate-500'
+              !activeStore && activeTab === 'profile' ? 'text-[#0F4D2A]' : 'text-slate-500'
             }`}
           >
-            <Wallet className="w-5 h-5" />
+            <span className="relative">
+              <Wallet className="w-5 h-5" />
+              {unreadAdminCount > 0 && (
+                <span className="absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
+              )}
+            </span>
             <span>Мои банки</span>
           </button>
         </nav>
 
-        {/* Модалка 1-го числа месяца: заполнить повышенный кешбэк? */}
+        {/* Модалка 1-го числа месяца */}
         {showMonthlyPrompt && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-3.5">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-2xl bg-[#EBF5EE] text-[#0F4D2A] flex items-center justify-center">
                 <Sparkles className="w-5 h-5" />
               </div>
               <h3 className="text-base font-extrabold">
@@ -1889,11 +2342,10 @@ export default function CheyKeshApp() {
                       localStorage.setItem('cheykesh_cb_prompt_month', monthKey);
                     } catch (_) {}
                     setShowMonthlyPrompt(false);
-                    setSelectedStoreId(null);
-                    setActiveTab('profile');
+                    switchTab('profile');
                     setShowCashbackEditor(true);
                   }}
-                  className="py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold"
+                  className="py-2.5 rounded-xl bg-[#0F4D2A] text-white text-xs font-bold"
                 >
                   Да
                 </button>
@@ -1926,11 +2378,11 @@ export default function CheyKeshApp() {
           </div>
         )}
 
-        {/* Bottom Sheet: Отметить */}
+        {/* Bottom Sheet: Отметить (фикс высоты max-h-[85dvh] + pt-8 + shrink-0 на шапке) */}
         {sheetOpen && (
-          <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 backdrop-blur-[2px]">
-            <div className="w-full max-w-md bg-white rounded-t-3xl max-h-[92vh] flex flex-col shadow-2xl">
-              <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-100">
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 backdrop-blur-[2px] pt-8">
+            <div className="w-full max-w-md bg-white rounded-t-3xl max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden">
+              <div className="shrink-0 flex items-center justify-between px-4 py-3.5 border-b border-slate-100 bg-white">
                 <div>
                   <h2 className="text-base font-bold">Отметить категорию</h2>
                   <p className="text-xs text-slate-500">Запись сохранится в базу Supabase</p>
@@ -1944,21 +2396,24 @@ export default function CheyKeshApp() {
                 </button>
               </div>
 
-              <form onSubmit={handleSubmitReport} className="overflow-y-auto p-4 space-y-3.5">
-                {/* Магазин + защита от дублей + сообщение если не найден */}
+              <form
+                onSubmit={handleSubmitReport}
+                className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3.5"
+              >
+                {/* Магазин */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
                     Магазин (поиск или новый)
                   </label>
                   {sheetStoreId ? (
-                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-xs">
-                      <span className="font-bold text-indigo-900">
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#EBF5EE] border border-[#0F4D2A]/30 text-xs">
+                      <span className="font-bold text-[#0F4D2A]">
                         {stores.find((s) => s.id === sheetStoreId)?.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => setSheetStoreId(null)}
-                        className="text-indigo-600 font-semibold"
+                        className="text-[#0F4D2A] font-semibold"
                       >
                         Изменить
                       </button>
@@ -1970,10 +2425,10 @@ export default function CheyKeshApp() {
                         value={sheetStoreSearch}
                         onChange={(e) => setSheetStoreSearch(e.target.value)}
                         placeholder="Введите название магазина..."
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm"
+                        className="w-full px-3 py-2.5 rounded-xl border border-[#E5E7EB] bg-[#F5F6F8] text-sm"
                       />
                       {sheetMatchingStores.length > 0 ? (
-                        <div className="mt-1.5 rounded-xl border border-slate-200 max-h-36 overflow-y-auto divide-y divide-slate-100">
+                        <div className="mt-1.5 rounded-xl border border-[#E5E7EB] max-h-36 overflow-y-auto divide-y divide-slate-100">
                           {sheetStoreSearch.trim() && (
                             <div className="px-3 py-1.5 bg-amber-50 text-[11px] font-semibold text-amber-800">
                               Похожие места уже в базе — проверьте перед созданием:
@@ -1984,7 +2439,7 @@ export default function CheyKeshApp() {
                               key={s.id}
                               type="button"
                               onClick={() => setSheetStoreId(s.id)}
-                              className="w-full text-left px-3 py-2 text-xs font-semibold hover:bg-slate-50 flex items-center justify-between"
+                              className="w-full text-left px-3 py-2 text-xs font-semibold hover:bg-[#F5F6F8] flex items-center justify-between"
                             >
                               <span>{s.name}</span>
                               <span className="text-[10px] text-slate-400">{s.category_tag}</span>
@@ -1993,7 +2448,7 @@ export default function CheyKeshApp() {
                         </div>
                       ) : (
                         sheetStoreSearch.trim() && (
-                          <div className="mt-1.5 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 space-y-2">
+                          <div className="mt-1.5 p-2.5 rounded-xl bg-[#EBF5EE] border border-[#0F4D2A]/25 text-xs text-[#0F4D2A] space-y-2">
                             <div className="font-semibold">
                               Магазин «{sheetStoreSearch.trim()}» не найден — создадим новую карточку с вашим названием.
                             </div>
@@ -2002,9 +2457,9 @@ export default function CheyKeshApp() {
                               value={sheetNewWebsite}
                               onChange={(e) => setSheetNewWebsite(e.target.value)}
                               placeholder="Сайт для логотипа (опционально, напр. xlebnica.ru)"
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E5E7EB] text-xs text-slate-900"
                             />
-                            <label className="inline-block text-[11px] font-semibold text-indigo-700 cursor-pointer">
+                            <label className="inline-block text-[11px] font-semibold text-[#0F4D2A] cursor-pointer">
                               {sheetNewLogoFile
                                 ? `Логотип выбран: ${sheetNewLogoFile.name}`
                                 : '+ Или прикрепить файл логотипа'}
@@ -2022,7 +2477,7 @@ export default function CheyKeshApp() {
                   )}
                 </div>
 
-                {/* Адрес + автодополнение + «Вы имели в виду...» + бесплатная карта */}
+                {/* Адрес + карта */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-semibold text-slate-600">
@@ -2031,7 +2486,7 @@ export default function CheyKeshApp() {
                     <button
                       type="button"
                       onClick={() => requestGeo((lat, lng) => setSheetCoords({ lat, lng }))}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0F4D2A]"
                     >
                       <Crosshair className="w-3.5 h-3.5" /> Моё местоположение
                     </button>
@@ -2041,7 +2496,7 @@ export default function CheyKeshApp() {
                     value={sheetAddress}
                     onChange={(e) => setSheetAddress(e.target.value)}
                     placeholder="Начните вводить: Ярославль, Урицкого 27..."
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] bg-[#F5F6F8] text-xs"
                   />
 
                   {dbAddressMatch && (
@@ -2061,7 +2516,7 @@ export default function CheyKeshApp() {
                   )}
 
                   {addrSuggestions.length > 0 && (
-                    <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+                    <div className="rounded-xl border border-[#E5E7EB] bg-white divide-y divide-slate-100">
                       {addrSuggestions.map((hit, idx) => (
                         <button
                           key={idx}
@@ -2071,7 +2526,7 @@ export default function CheyKeshApp() {
                             setSheetCoords({ lat: hit.lat, lng: hit.lng });
                             setAddrSuggestions([]);
                           }}
-                          className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 truncate"
+                          className="w-full text-left px-3 py-2 text-xs hover:bg-[#F5F6F8] truncate"
                         >
                           📍 {hit.display}
                         </button>
@@ -2099,8 +2554,8 @@ export default function CheyKeshApp() {
                         onClick={() => setSheetPayment(pm)}
                         className={`py-2 rounded-xl text-xs font-semibold border ${
                           sheetPayment === pm
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                            ? 'bg-[#0F4D2A] text-white border-[#0F4D2A]'
+                            : 'bg-[#F5F6F8] text-slate-600 border-[#E5E7EB]'
                         }`}
                       >
                         {PAYMENT_LABELS[pm]}
@@ -2109,14 +2564,14 @@ export default function CheyKeshApp() {
                   </div>
                 </div>
 
-                {/* Банк и категория */}
-                <div className="grid grid-cols-2 gap-2">
+                {/* Банк и живой автопоиск категории */}
+                <div className="space-y-2.5">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">Банк</label>
                     <select
                       value={sheetBankId}
                       onChange={(e) => setSheetBankId(Number(e.target.value))}
-                      className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold"
+                      className="w-full px-2.5 py-2 rounded-xl border border-[#E5E7EB] bg-[#F5F6F8] text-xs font-semibold"
                     >
                       {banks.map((b) => (
                         <option key={b.id} value={b.id}>
@@ -2127,29 +2582,24 @@ export default function CheyKeshApp() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Категория в чеке
+                      Категория в чеке (поиск или выбор из списка)
                     </label>
-                    <select
+                    <CategorySearchSelect
+                      mccs={mccs}
                       value={sheetMcc}
-                      onChange={(e) => setSheetMcc(e.target.value)}
-                      className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold"
-                    >
-                      {mccs.map((m) => (
-                        <option key={m.code} value={m.code}>
-                          {m.label_ru}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setSheetMcc}
+                      placeholder="Начните вводить: Аптеки, ЖКХ, Фастфуд..."
+                    />
                   </div>
                 </div>
 
-                {/* Скриншот без потери качества + замазывание */}
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-3 space-y-2">
+                {/* Скриншот без потери качества */}
+                <div className="rounded-2xl border border-dashed border-[#D1D5DB] bg-[#F5F6F8] p-3 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-emerald-500" /> Скриншот чека
+                      <ShieldCheck className="w-4 h-4 text-[#0F4D2A]" /> Скриншот чека
                     </span>
-                    <label className="px-2.5 py-1 rounded-lg bg-slate-200 text-xs font-semibold cursor-pointer">
+                    <label className="px-2.5 py-1 rounded-lg bg-[#E3ECE6] text-[#0F4D2A] text-xs font-semibold cursor-pointer">
                       Выбрать файл
                       <input
                         type="file"
@@ -2171,7 +2621,7 @@ export default function CheyKeshApp() {
                     onPointerUp={() => {
                       isDrawingRef.current = false;
                     }}
-                    className={`w-full h-auto max-h-72 object-contain rounded-xl border border-slate-200 bg-slate-900 touch-none cursor-crosshair ${
+                    className={`w-full h-auto max-h-72 object-contain rounded-xl border border-[#E5E7EB] bg-slate-900 touch-none cursor-crosshair ${
                       hasCanvasImage ? 'block' : 'hidden'
                     }`}
                   />
@@ -2188,13 +2638,13 @@ export default function CheyKeshApp() {
                   maxLength={140}
                   rows={2}
                   placeholder="Короткая пометка (до 140 символов)..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs resize-none"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] bg-[#F5F6F8] text-xs resize-none"
                 />
 
                 <button
                   type="submit"
                   disabled={sheetSubmitting}
-                  className="w-full py-3 rounded-xl bg-indigo-600 text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+                  className="w-full py-3 rounded-xl bg-[#0F4D2A] hover:bg-[#0B3A1F] text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   <Send className="w-4 h-4" />
                   {sheetSubmitting ? 'Сохраняем...' : 'Опубликовать (+10 кармы)'}
@@ -2204,7 +2654,7 @@ export default function CheyKeshApp() {
           </div>
         )}
 
-        {/* Полноэкранный чёткий лайтбокс без обрезки */}
+        {/* Полноэкранный чёткий лайтбокс */}
         {lightboxUrl && (
           <div
             onClick={() => setLightboxUrl(null)}
@@ -2212,7 +2662,7 @@ export default function CheyKeshApp() {
           >
             <img
               src={lightboxUrl}
-              alt="Скриншот чека"
+              alt="Скриншот"
               className="max-h-[85vh] max-w-full object-contain rounded-2xl shadow-2xl"
             />
           </div>
@@ -2220,7 +2670,7 @@ export default function CheyKeshApp() {
 
         {/* Toast */}
         {toast && (
-          <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg text-center max-w-[90%]">
+          <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#0B3B20] text-white text-xs font-semibold shadow-lg text-center max-w-[90%]">
             {toast}
           </div>
         )}

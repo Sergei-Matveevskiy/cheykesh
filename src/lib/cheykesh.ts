@@ -295,3 +295,13 @@ export function slugify(text: string) {
     Math.floor(1000 + Math.random() * 9000)
   );
 }
+
+export type FeedbackRow = {
+  id: string;
+  user_id: string | null;
+  message: string;
+  image_urls: string[];
+  status: 'open' | 'resolved' | 'rejected';
+  resolved_by: string | null;
+  created_at: string;
+};
