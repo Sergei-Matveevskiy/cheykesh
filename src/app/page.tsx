@@ -872,7 +872,7 @@ export default function CheyKeshApp() {
 
       setReports((prev) => [createdRep, ...prev]);
       setSheetOpen(false);
-      openStore(storeId);
+      if (storeId) openStore(storeId);
       setSheetComment('');
       setSheetAddress('');
       setSheetNewWebsite('');
